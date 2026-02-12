@@ -1,0 +1,2125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gRPC Deep Dive: Stubs, Protobuf, Wire Bytes, HTTP/2, REST vs gRPC</title>
+<style>
+/* ===== RESET & BASE ===== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-primary: #0d1117;
+  --bg-secondary: #161b22;
+  --bg-card: #1c2129;
+  --bg-code: #0d1117;
+  --bg-sidebar: #111518;
+  --border: #30363d;
+  --border-accent: #388bfd44;
+  --text-primary: #e6edf3;
+  --text-secondary: #8b949e;
+  --text-muted: #6e7681;
+  --accent: #58a6ff;
+  --accent-dim: #1f6feb;
+  --green: #3fb950;
+  --green-dim: #238636;
+  --red: #f85149;
+  --red-dim: #da3633;
+  --yellow: #d29922;
+  --yellow-dim: #9e6a03;
+  --orange: #db6d28;
+  --purple: #bc8cff;
+  --pink: #f778ba;
+  --cyan: #76e3ea;
+  --sidebar-w: 280px;
+  --radius: 8px;
+  --transition: 0.2s ease;
+}
+
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  line-height: 1.7;
+  font-size: 16px;
+}
+
+/* ===== LAYOUT ===== */
+.layout {
+  display: flex;
+  min-height: 100vh;
+}
+
+/* ===== SIDEBAR ===== */
+.sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--sidebar-w);
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  padding: 24px 0;
+  z-index: 100;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.sidebar::-webkit-scrollbar { width: 4px; }
+.sidebar::-webkit-scrollbar-track { background: transparent; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+.sidebar-title {
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--text-muted);
+  padding: 0 20px 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.toc-list { list-style: none; }
+
+.toc-list li a {
+  display: block;
+  padding: 6px 20px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 13.5px;
+  border-left: 3px solid transparent;
+  transition: all var(--transition);
+}
+
+.toc-list li a:hover,
+.toc-list li a.active {
+  color: var(--accent);
+  background: #58a6ff08;
+  border-left-color: var(--accent);
+}
+
+.toc-list li a.active {
+  font-weight: 600;
+}
+
+/* ===== MAIN CONTENT ===== */
+.main {
+  margin-left: var(--sidebar-w);
+  flex: 1;
+  max-width: 900px;
+  padding: 40px 48px 120px;
+}
+
+/* ===== HERO ===== */
+.hero {
+  text-align: center;
+  padding: 60px 0 40px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 40px;
+}
+
+.hero h1 {
+  font-size: 2.6rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, var(--accent), var(--purple), var(--pink));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  line-height: 1.2;
+  margin-bottom: 16px;
+}
+
+.hero .subtitle {
+  font-size: 1.1rem;
+  color: var(--text-secondary);
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.hero .badge-row {
+  margin-top: 20px;
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.badge {
+  display: inline-block;
+  padding: 4px 14px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+/* ===== CONTROLS ===== */
+.controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 32px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 8px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: all var(--transition);
+}
+
+.btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #58a6ff0a;
+}
+
+/* ===== SECTION CARDS ===== */
+.section {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 32px;
+  margin-bottom: 24px;
+}
+
+.section h2 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--accent-dim);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.section h2 .section-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent-dim);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.section h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--accent);
+  margin: 24px 0 10px;
+}
+
+.section h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--purple);
+  margin: 18px 0 8px;
+}
+
+.section p, .section li {
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.section ul, .section ol {
+  padding-left: 24px;
+  margin-bottom: 14px;
+}
+
+.section ul li { list-style: disc; }
+.section ol li { list-style: decimal; }
+
+/* ===== CODE BLOCKS ===== */
+pre {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  overflow-x: auto;
+  margin: 12px 0 16px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+pre code {
+  font-family: "SF Mono", "Fira Code", "Cascadia Code", Consolas, monospace;
+  color: var(--text-primary);
+}
+
+code {
+  font-family: "SF Mono", "Fira Code", "Cascadia Code", Consolas, monospace;
+  background: #30363d66;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.9em;
+  color: var(--cyan);
+}
+
+pre code { background: none; padding: 0; border-radius: 0; }
+
+/* syntax colors */
+.kw { color: var(--red); }
+.fn { color: var(--purple); }
+.str { color: #a5d6ff; }
+.cmt { color: var(--text-muted); font-style: italic; }
+.type { color: var(--green); }
+.num { color: #79c0ff; }
+.op { color: var(--yellow); }
+
+/* ===== CALLOUT BOXES ===== */
+.callout {
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin: 14px 0;
+  border-left: 4px solid;
+  font-size: 14.5px;
+}
+
+.callout-title {
+  font-weight: 700;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+}
+
+.callout-info {
+  background: #58a6ff10;
+  border-color: var(--accent);
+}
+.callout-info .callout-title { color: var(--accent); }
+
+.callout-warn {
+  background: #d2992210;
+  border-color: var(--yellow);
+}
+.callout-warn .callout-title { color: var(--yellow); }
+
+.callout-danger {
+  background: #f8514910;
+  border-color: var(--red);
+}
+.callout-danger .callout-title { color: var(--red); }
+
+.callout-success {
+  background: #3fb95010;
+  border-color: var(--green);
+}
+.callout-success .callout-title { color: var(--green); }
+
+.callout-purple {
+  background: #bc8cff10;
+  border-color: var(--purple);
+}
+.callout-purple .callout-title { color: var(--purple); }
+
+/* ===== DETAILS / COLLAPSIBLE ===== */
+details {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+details summary {
+  padding: 12px 20px;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 14.5px;
+  user-select: none;
+  transition: background var(--transition);
+  list-style: none;
+}
+
+details summary::-webkit-details-marker { display: none; }
+
+details summary::before {
+  content: "▶ ";
+  font-size: 11px;
+  margin-right: 6px;
+  display: inline-block;
+  transition: transform var(--transition);
+}
+
+details[open] summary::before {
+  transform: rotate(90deg);
+}
+
+details summary:hover { background: #30363d44; }
+
+details .details-body {
+  padding: 4px 20px 20px;
+  border-top: 1px solid var(--border);
+}
+
+/* ===== COMPARISON TABLE ===== */
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+  font-size: 14px;
+}
+
+.comparison-table th, .comparison-table td {
+  padding: 10px 14px;
+  text-align: left;
+  border: 1px solid var(--border);
+}
+
+.comparison-table th {
+  background: var(--bg-secondary);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.comparison-table td {
+  color: var(--text-secondary);
+  background: var(--bg-code);
+}
+
+.comparison-table tr:hover td {
+  background: #30363d44;
+}
+
+/* ===== FLOW STEPS ===== */
+.flow-steps {
+  counter-reset: step;
+  list-style: none;
+  padding-left: 0;
+  margin: 16px 0;
+}
+
+.flow-steps li {
+  counter-increment: step;
+  position: relative;
+  padding: 14px 16px 14px 56px;
+  margin-bottom: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 14.5px;
+  transition: border-color var(--transition);
+}
+
+.flow-steps li:hover {
+  border-color: var(--accent-dim);
+}
+
+.flow-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent-dim);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ===== BYTE VISUALIZATION ===== */
+.byte-grid {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.byte-cell {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-code);
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  font-family: "SF Mono", Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  position: relative;
+  transition: all var(--transition);
+}
+
+.byte-cell:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.byte-cell[data-label]::after {
+  content: attr(data-label);
+  position: absolute;
+  bottom: -20px;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.byte-cell.b-key { border-color: var(--yellow); color: var(--yellow); }
+.byte-cell.b-val { border-color: var(--green); color: var(--green); }
+.byte-cell.b-len { border-color: var(--purple); color: var(--purple); }
+.byte-cell.b-str { border-color: var(--cyan); color: var(--cyan); }
+
+/* ===== FRAMING VIZ ===== */
+.frame-viz {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin: 16px 0;
+  overflow-x: auto;
+}
+
+.frame-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 18px;
+  border: 2px solid;
+  min-height: 70px;
+  font-family: "SF Mono", Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.frame-part:first-child { border-radius: 8px 0 0 8px; }
+.frame-part:last-child { border-radius: 0 8px 8px 0; }
+
+.frame-part .label { font-size: 11px; opacity: 0.7; margin-bottom: 4px; }
+
+.frame-part.fp-compress { border-color: var(--yellow); color: var(--yellow); background: #d2992208; }
+.frame-part.fp-length { border-color: var(--purple); color: var(--purple); background: #bc8cff08; }
+.frame-part.fp-payload { border-color: var(--green); color: var(--green); background: #3fb95008; flex: 1; min-width: 160px; }
+
+/* ===== HIGHLIGHT TEXT ===== */
+.hl { color: var(--accent); font-weight: 600; }
+.hl-green { color: var(--green); font-weight: 600; }
+.hl-red { color: var(--red); font-weight: 600; }
+.hl-yellow { color: var(--yellow); font-weight: 600; }
+.hl-purple { color: var(--purple); font-weight: 600; }
+
+/* ===== BACK TO TOP ===== */
+.back-to-top {
+  position: fixed;
+  bottom: 32px;
+  right: 32px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--accent-dim);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: all 0.3s ease;
+  z-index: 200;
+  box-shadow: 0 4px 14px #0008;
+}
+
+.back-to-top.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.back-to-top:hover {
+  background: var(--accent);
+}
+
+/* ===== RESPONSIVE ===== */
+@media (max-width: 900px) {
+  .sidebar { display: none; }
+  .main { margin-left: 0; padding: 24px 16px 80px; }
+  .hero h1 { font-size: 1.8rem; }
+  .section { padding: 20px; }
+}
+
+/* ===== DIVIDER ===== */
+.divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 24px 0;
+}
+
+/* ===== INLINE FLEX TAGS ===== */
+.tag-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+.tag {
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: "SF Mono", Consolas, monospace;
+}
+
+.tag-green { background: #23863622; color: var(--green); border: 1px solid var(--green-dim); }
+.tag-red { background: #da363322; color: var(--red); border: 1px solid var(--red-dim); }
+.tag-yellow { background: #9e6a0322; color: var(--yellow); border: 1px solid var(--yellow-dim); }
+
+/* ===== STREAMING CARDS ===== */
+.stream-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.stream-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.stream-card h4 {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.stream-card p {
+  font-size: 13.5px;
+  margin: 0;
+}
+
+.stream-card .arrow {
+  font-family: "SF Mono", Consolas, monospace;
+  color: var(--green);
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+@media (max-width: 640px) {
+  .stream-grid { grid-template-columns: 1fr; }
+}
+
+/* ===== ANIMATED GRADIENT BAR ===== */
+.gradient-bar {
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), var(--purple), var(--pink), var(--green), var(--accent));
+  background-size: 200%;
+  animation: gradientSlide 4s linear infinite;
+  border-radius: 2px;
+  margin-bottom: 20px;
+}
+
+@keyframes gradientSlide {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+/* ===== INTERVIEW SCRIPT ===== */
+.interview-box {
+  background: linear-gradient(135deg, #1f6feb22, #bc8cff11);
+  border: 2px solid var(--accent-dim);
+  border-radius: var(--radius);
+  padding: 24px;
+  margin: 14px 0;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--text-primary);
+}
+
+/* ===== STATUS CODE TABLE ===== */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.status-item {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+
+.status-item .code-name {
+  font-family: "SF Mono", Consolas, monospace;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--yellow);
+}
+
+.status-item .code-desc {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+</style>
+</head>
+<body>
+
+<!-- ===== SIDEBAR ===== -->
+<nav class="sidebar" id="sidebar">
+  <div class="sidebar-title">Table of Contents</div>
+  <ul class="toc-list" id="toc-list">
+    <li><a href="#what-is-grpc">1. What is gRPC</a></li>
+    <li><a href="#core-components">2. Core Components</a></li>
+    <li><a href="#e2e-flow">3. End-to-End Flow</a></li>
+    <li><a href="#client-stub">4. Client Stub Explained</a></li>
+    <li><a href="#server-skeleton">5. Server Base Class</a></li>
+    <li><a href="#http2">6. HTTP/2 Basics for gRPC</a></li>
+    <li><a href="#grpc-framing">7. gRPC Framing</a></li>
+    <li><a href="#protobuf">8. Protocol Buffers</a></li>
+    <li><a href="#field-numbers">9. Field Numbers</a></li>
+    <li><a href="#decode-bytes">10. Decode Wire Bytes</a></li>
+    <li><a href="#backward-compat">11. Backward Compatibility</a></li>
+    <li><a href="#rest-vs-grpc">12. REST vs gRPC</a></li>
+    <li><a href="#streaming">13. Streaming (All 4 Types)</a></li>
+    <li><a href="#production">14. Production Essentials</a></li>
+    <li><a href="#security">15. Security</a></li>
+    <li><a href="#proto-evolution">16. Protobuf Evolution Rules</a></li>
+    <li><a href="#channel-deep">17. Channels &amp; Connections</a></li>
+    <li><a href="#error-handling">18. Error Handling Patterns</a></li>
+    <li><a href="#grpc-ecosystem">19. gRPC Ecosystem</a></li>
+    <li><a href="#interview">20. Interview Script</a></li>
+  </ul>
+</nav>
+
+<!-- ===== MAIN ===== -->
+<div class="layout">
+<main class="main" id="top">
+
+  <!-- HERO -->
+  <header class="hero">
+    <h1>gRPC Deep Dive</h1>
+    <p class="subtitle">Stubs, Protobuf, Wire Bytes, HTTP/2, REST vs gRPC &mdash; explained so clearly that you can teach it to someone else.</p>
+    <div class="badge-row">
+      <span class="badge">Protocol Buffers</span>
+      <span class="badge">HTTP/2</span>
+      <span class="badge">Streaming</span>
+      <span class="badge">Binary Encoding</span>
+      <span class="badge">Code Generation</span>
+    </div>
+  </header>
+
+  <div class="gradient-bar"></div>
+
+  <!-- CONTROLS -->
+  <div class="controls">
+    <button class="btn" onclick="expandAll()">Expand All Details</button>
+    <button class="btn" onclick="collapseAll()">Collapse All Details</button>
+  </div>
+
+  <!-- ========================================= -->
+  <!-- SECTION 1: WHAT IS gRPC -->
+  <!-- ========================================= -->
+  <section class="section" id="what-is-grpc">
+    <h2><span class="section-num">1</span> What is gRPC</h2>
+
+    <p><strong>gRPC</strong> stands for <strong>gRPC Remote Procedure Call</strong> (yes, the "g" is recursive!). It is an open-source RPC framework originally created by Google.</p>
+
+    <h3>RPC = Remote Procedure Call</h3>
+    <p>Imagine you have a function <code>getUser(userId)</code>. In normal programming, this function runs on your own machine. With RPC, <span class="hl">you call the same function in your code, but it actually executes on a completely different machine</span> (a remote server). Your code looks like a local function call, but behind the scenes, a network request is made, the server processes it, and the result comes back to you.</p>
+
+    <div class="callout callout-info">
+      <div class="callout-title">Key Insight</div>
+      <p><strong>Your code does NOT travel to the server.</strong> Only <strong>data</strong> (serialized bytes) travels over the wire. The server already has its own copy of the code. Think of it like calling a restaurant: you don't send your recipe &mdash; you send your order, and they cook it with their own kitchen.</p>
+    </div>
+
+    <pre><code><span class="cmt">// This LOOKS like a local call...</span>
+<span class="type">UserResponse</span> user = userStub.<span class="fn">getUser</span>(<span class="type">GetUserRequest</span>{id: <span class="num">42</span>});
+
+<span class="cmt">// ...but under the hood:</span>
+<span class="cmt">// 1. Request object serialized to protobuf bytes</span>
+<span class="cmt">// 2. Bytes sent over network to server via HTTP/2</span>
+<span class="cmt">// 3. Server deserializes, runs handler, serializes response</span>
+<span class="cmt">// 4. Response bytes come back, deserialized to UserResponse object</span></code></pre>
+
+    <h3>Why not just use REST APIs?</h3>
+    <p>You can! REST works great. But gRPC gives you:</p>
+    <ul>
+      <li><strong>Strict contract</strong> &mdash; Both sides agree on exact method names, parameter types, and return types via a <code>.proto</code> file</li>
+      <li><strong>Code generation</strong> &mdash; The .proto file auto-generates client and server code in 10+ languages</li>
+      <li><strong>Binary format</strong> &mdash; Protobuf is faster and smaller than JSON</li>
+      <li><strong>HTTP/2</strong> &mdash; Multiplexing, streaming, header compression out of the box</li>
+      <li><strong>Streaming</strong> &mdash; Send/receive multiple messages on a single connection</li>
+    </ul>
+
+    <details>
+      <summary>What does "gRPC" actually stand for? (Fun History)</summary>
+      <div class="details-body">
+        <p>The "g" in gRPC changes with every release! It has been "good", "green", "groovy", "gangnam", etc. The official recursive expansion is <strong>gRPC Remote Procedure Call</strong>. It was born from Google's internal RPC system called <strong>Stubby</strong>, which connected millions of microservices inside Google's infrastructure for over a decade before gRPC was open-sourced in 2015.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 2: CORE COMPONENTS -->
+  <!-- ========================================= -->
+  <section class="section" id="core-components">
+    <h2><span class="section-num">2</span> Core Components</h2>
+
+    <p>gRPC has five core building blocks. Let's understand each one:</p>
+
+    <h3>1. The <code>.proto</code> Contract</h3>
+    <p>This is the single source of truth. Both client and server agree on this file. It defines:</p>
+    <ul>
+      <li><strong>service</strong> &mdash; A named group of RPC methods (like a class interface)</li>
+      <li><strong>rpc</strong> &mdash; Individual methods with their input/output types</li>
+      <li><strong>message</strong> &mdash; Data structures (like structs/classes)</li>
+    </ul>
+
+    <pre><code><span class="cmt">// user.proto</span>
+<span class="kw">syntax</span> = <span class="str">"proto3"</span>;
+
+<span class="kw">package</span> user;
+
+<span class="kw">service</span> <span class="type">UserService</span> {
+  <span class="kw">rpc</span> <span class="fn">GetUser</span>(<span class="type">GetUserRequest</span>) <span class="kw">returns</span> (<span class="type">GetUserResponse</span>);
+  <span class="kw">rpc</span> <span class="fn">ListUsers</span>(<span class="type">ListUsersRequest</span>) <span class="kw">returns</span> (<span class="kw">stream</span> <span class="type">User</span>);
+}
+
+<span class="kw">message</span> <span class="type">GetUserRequest</span> {
+  <span class="type">int32</span> id = <span class="num">1</span>;
+}
+
+<span class="kw">message</span> <span class="type">GetUserResponse</span> {
+  <span class="type">int32</span> id = <span class="num">1</span>;
+  <span class="type">string</span> name = <span class="num">2</span>;
+  <span class="type">string</span> email = <span class="num">3</span>;
+}
+
+<span class="kw">message</span> <span class="type">ListUsersRequest</span> {
+  <span class="type">int32</span> page_size = <span class="num">1</span>;
+}
+
+<span class="kw">message</span> <span class="type">User</span> {
+  <span class="type">int32</span> id = <span class="num">1</span>;
+  <span class="type">string</span> name = <span class="num">2</span>;
+}</code></pre>
+
+    <h3>2. Generated Code</h3>
+    <p>You run the <code>protoc</code> compiler on the <code>.proto</code> file, and it generates code in your language of choice. This generated code includes:</p>
+    <ul>
+      <li>Message classes (with serialization/deserialization logic)</li>
+      <li>A <strong>client stub</strong> class</li>
+      <li>A <strong>server base class</strong> (servicer / skeleton)</li>
+    </ul>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">Important</div>
+      <p>You never edit generated code. You <strong>extend</strong> the server base class and <strong>use</strong> the client stub as-is. If you need changes, update the <code>.proto</code> and regenerate.</p>
+    </div>
+
+    <h3>3. Client Stub</h3>
+    <p>The stub is the generated class that <strong>looks like</strong> the remote service. It has the same method names (<code>GetUser</code>, <code>ListUsers</code>) but internally handles serialization, network calls, and deserialization. We'll explore this in depth in Section 4.</p>
+
+    <h3>4. Server Base Class (Servicer / Skeleton)</h3>
+    <p>This is a generated abstract class with empty method stubs. You subclass it and fill in the actual logic. It ensures your server has the correct method signatures. We'll cover this in Section 5.</p>
+
+    <h3>5. Channel</h3>
+    <p>A <strong>channel</strong> is the client-side object that manages the underlying connection(s) to the server. Think of it as a pipe:</p>
+    <ul>
+      <li>It encapsulates the target address (<code>localhost:50051</code>)</li>
+      <li>It manages HTTP/2 connections (pooling, reconnection)</li>
+      <li>It handles TLS settings</li>
+      <li>It applies interceptors and load balancing policies</li>
+    </ul>
+
+    <pre><code><span class="cmt">// Python example</span>
+channel = grpc.<span class="fn">insecure_channel</span>(<span class="str">'localhost:50051'</span>)
+stub = <span class="type">UserServiceStub</span>(channel)
+response = stub.<span class="fn">GetUser</span>(<span class="type">GetUserRequest</span>(id=<span class="num">42</span>))</code></pre>
+
+    <div class="callout callout-info">
+      <div class="callout-title">Channel vs Connection</div>
+      <p>A channel is a <strong>logical concept</strong>. One channel may use multiple physical TCP connections internally (subchannels). The channel handles all the complexity &mdash; you just create it once and reuse it.</p>
+    </div>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 3: END-TO-END FLOW -->
+  <!-- ========================================= -->
+  <section class="section" id="e2e-flow">
+    <h2><span class="section-num">3</span> End-to-End Flow of a gRPC Call</h2>
+
+    <p>Here is exactly what happens when you call <code>stub.GetUser(request)</code>, step by step:</p>
+
+    <ol class="flow-steps">
+      <li><strong>Client calls the stub method</strong> &mdash; Your code calls <code>stub.GetUser(GetUserRequest(id=42))</code>. This looks like a normal function call.</li>
+      <li><strong>Stub serializes the request</strong> &mdash; The stub takes the <code>GetUserRequest</code> object and converts it into compact <strong>protobuf binary bytes</strong> using the generated serializer.</li>
+      <li><strong>gRPC adds framing</strong> &mdash; A 5-byte header is prepended: 1 byte for compression flag + 4 bytes for message length. This creates a gRPC "framed message".</li>
+      <li><strong>HTTP/2 sends the request</strong> &mdash; The framed bytes are sent as the body of an HTTP/2 request. The <code>:path</code> pseudo-header is set to <code>/user.UserService/GetUser</code> (package.Service/Method). The <code>content-type</code> is <code>application/grpc</code>.</li>
+      <li><strong>Server routes by <code>:path</code></strong> &mdash; The gRPC server receives the HTTP/2 request, reads the <code>:path</code> header, and looks up its internal routing map to find the correct handler method.</li>
+      <li><strong>Server deserializes bytes to request object</strong> &mdash; The server strips the 5-byte frame header, then deserializes the protobuf bytes back into a <code>GetUserRequest</code> object.</li>
+      <li><strong>Server calls the implemented handler</strong> &mdash; Your hand-written <code>GetUser(request, context)</code> method runs with the deserialized request object.</li>
+      <li><strong>Response is serialized + framed + sent back</strong> &mdash; The <code>GetUserResponse</code> object is serialized to protobuf bytes, framed with the 5-byte header, and sent back as the HTTP/2 response body.</li>
+      <li><strong>Client stub deserializes and returns</strong> &mdash; The client's gRPC library strips the frame, deserializes the protobuf bytes into a <code>GetUserResponse</code> object, and returns it to your code. Done!</li>
+    </ol>
+
+    <details>
+      <summary>See what the HTTP/2 request actually looks like on the wire</summary>
+      <div class="details-body">
+        <pre><code><span class="cmt">/* HTTP/2 HEADERS frame */</span>
+:method     = POST
+:scheme     = http
+:path       = <span class="str">/user.UserService/GetUser</span>
+:authority  = localhost:50051
+content-type = <span class="str">application/grpc</span>
+te          = trailers
+grpc-timeout = <span class="str">5S</span>
+
+<span class="cmt">/* HTTP/2 DATA frame */</span>
+<span class="num">00</span>                     <span class="cmt">// compression flag: 0 = not compressed</span>
+<span class="num">00 00 00 02</span>            <span class="cmt">// message length: 2 bytes</span>
+<span class="num">08 2A</span>                  <span class="cmt">// protobuf payload: field 1, varint 42</span>
+
+<span class="cmt">/* HTTP/2 HEADERS frame (trailers) */</span>
+grpc-status  = <span class="num">0</span>
+grpc-message = <span class="str">OK</span></code></pre>
+        <p>Notice: gRPC always uses <code>POST</code>, and the RPC method is encoded in the <code>:path</code>, not in the URL query or body. The response ends with <strong>trailers</strong> containing the gRPC status code.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 4: CLIENT STUB -->
+  <!-- ========================================= -->
+  <section class="section" id="client-stub">
+    <h2><span class="section-num">4</span> Client Stub Explained</h2>
+
+    <h3>What is a Stub?</h3>
+    <p>A <strong>stub</strong> (also called a "client proxy") is a generated class that <span class="hl">makes a remote server look like a local object</span>. It has the same method names as the server's service, but internally each method:</p>
+    <ol>
+      <li>Serializes your request to protobuf bytes</li>
+      <li>Makes the network call over the channel</li>
+      <li>Deserializes the response bytes back into an object</li>
+      <li>Returns the response to you</li>
+    </ol>
+
+    <p>You never write this code. It is <strong>auto-generated</strong> from your <code>.proto</code> file.</p>
+
+    <h3>Simplified Generated Stub (Pseudo-code)</h3>
+    <p>Here is roughly what the generated stub looks like (Python-style):</p>
+
+    <pre><code><span class="kw">class</span> <span class="type">UserServiceStub</span>:
+    <span class="str">"""Generated client stub for UserService."""</span>
+
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, channel):
+        <span class="cmt"># Each RPC method is registered with its:</span>
+        <span class="cmt">#   - full RPC path (package.Service/Method)</span>
+        <span class="cmt">#   - request serializer (object → bytes)</span>
+        <span class="cmt">#   - response deserializer (bytes → object)</span>
+
+        self.<span class="fn">GetUser</span> = channel.<span class="fn">unary_unary</span>(
+            <span class="str">'/user.UserService/GetUser'</span>,
+            request_serializer   = <span class="type">GetUserRequest</span>.<span class="fn">SerializeToString</span>,
+            response_deserializer = <span class="type">GetUserResponse</span>.<span class="fn">FromString</span>,
+        )
+
+        self.<span class="fn">ListUsers</span> = channel.<span class="fn">unary_stream</span>(
+            <span class="str">'/user.UserService/ListUsers'</span>,
+            request_serializer   = <span class="type">ListUsersRequest</span>.<span class="fn">SerializeToString</span>,
+            response_deserializer = <span class="type">User</span>.<span class="fn">FromString</span>,
+        )</code></pre>
+
+    <h3>What the Stub Contains</h3>
+    <table class="comparison-table">
+      <tr><th>Property</th><th>Example Value</th><th>Purpose</th></tr>
+      <tr><td>RPC Path</td><td><code>/user.UserService/GetUser</code></td><td>Tells the server which method to call (sent as HTTP/2 <code>:path</code>)</td></tr>
+      <tr><td>Request Serializer</td><td><code>GetUserRequest.SerializeToString</code></td><td>Converts request object → protobuf bytes</td></tr>
+      <tr><td>Response Deserializer</td><td><code>GetUserResponse.FromString</code></td><td>Converts response bytes → response object</td></tr>
+      <tr><td>Call Type</td><td><code>unary_unary</code>, <code>unary_stream</code>, etc.</td><td>Determines how messages are sent/received (single vs stream)</td></tr>
+    </table>
+
+    <div class="callout callout-success">
+      <div class="callout-title">The big picture</div>
+      <p>The stub <strong>hides all networking from you</strong>. You call <code>stub.GetUser(request)</code> like it's a local function. The stub handles serialization, framing, HTTP/2 transport, deserialization &mdash; everything. You just get back a nice response object.</p>
+    </div>
+
+    <h3>RPC Path Format</h3>
+    <p>The path always follows this pattern:</p>
+    <pre><code>/<span class="type">{package}</span>.<span class="type">{ServiceName}</span>/<span class="fn">{MethodName}</span>
+
+<span class="cmt">// Examples:</span>
+/user.UserService/GetUser
+/order.OrderService/CreateOrder
+/google.pubsub.v1.Publisher/Publish</code></pre>
+
+    <p>This path is what appears in the HTTP/2 <code>:path</code> pseudo-header. The server uses it to route to the correct handler.</p>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 5: SERVER BASE CLASS -->
+  <!-- ========================================= -->
+  <section class="section" id="server-skeleton">
+    <h2><span class="section-num">5</span> Server Base Class (Servicer / Skeleton)</h2>
+
+    <h3>What is it?</h3>
+    <p>When you compile the <code>.proto</code> file, the code generator creates an <strong>abstract base class</strong> for the server side. In Python gRPC, this is called a <strong>Servicer</strong>; in Java, it's called a <strong>Skeleton</strong> or <strong>ImplBase</strong>.</p>
+
+    <p>This generated class has:</p>
+    <ul>
+      <li>One method per RPC defined in your <code>.proto</code></li>
+      <li>Default implementations that return <code>UNIMPLEMENTED</code></li>
+      <li>Correct method signatures (request type, context)</li>
+    </ul>
+
+    <h3>Generated Base Class</h3>
+    <pre><code><span class="kw">class</span> <span class="type">UserServiceServicer</span>:
+    <span class="str">"""Generated base class. Override methods in your subclass."""</span>
+
+    <span class="kw">def</span> <span class="fn">GetUser</span>(self, request, context):
+        <span class="str">"""Missing associated documentation comment in .proto file."""</span>
+        context.<span class="fn">set_code</span>(grpc.StatusCode.UNIMPLEMENTED)
+        context.<span class="fn">set_details</span>(<span class="str">'Method not implemented!'</span>)
+        <span class="kw">raise</span> <span class="type">NotImplementedError</span>(<span class="str">'Method not implemented!'</span>)
+
+    <span class="kw">def</span> <span class="fn">ListUsers</span>(self, request, context):
+        context.<span class="fn">set_code</span>(grpc.StatusCode.UNIMPLEMENTED)
+        context.<span class="fn">set_details</span>(<span class="str">'Method not implemented!'</span>)
+        <span class="kw">raise</span> <span class="type">NotImplementedError</span>(<span class="str">'Method not implemented!'</span>)</code></pre>
+
+    <h3>Your Implementation</h3>
+    <pre><code><span class="kw">class</span> <span class="type">UserService</span>(<span class="type">UserServiceServicer</span>):
+    <span class="str">"""Your actual implementation."""</span>
+
+    <span class="kw">def</span> <span class="fn">GetUser</span>(self, request, context):
+        user_id = request.id            <span class="cmt"># deserialized request object</span>
+        user = db.<span class="fn">find_user</span>(user_id)    <span class="cmt"># your business logic</span>
+        <span class="kw">return</span> <span class="type">GetUserResponse</span>(
+            id=user.id,
+            name=user.name,
+            email=user.email,
+        )</code></pre>
+
+    <h3>Registration Builds a Routing Map</h3>
+    <p>When you register your service with the gRPC server, it builds an internal routing map:</p>
+
+    <pre><code><span class="cmt"># You write this:</span>
+user_pb2_grpc.<span class="fn">add_UserServiceServicer_to_server</span>(
+    <span class="type">UserService</span>(),   <span class="cmt"># your implementation instance</span>
+    server
+)
+
+<span class="cmt"># Internally, the server builds this routing map:</span>
+{
+    <span class="str">"/user.UserService/GetUser"</span>   : UserService().<span class="fn">GetUser</span>,
+    <span class="str">"/user.UserService/ListUsers"</span> : UserService().<span class="fn">ListUsers</span>,
+}</code></pre>
+
+    <div class="callout callout-info">
+      <div class="callout-title">How routing works</div>
+      <p>When an HTTP/2 request arrives with <code>:path = /user.UserService/GetUser</code>, the server looks up this exact string in the routing map and calls the corresponding handler. This is how gRPC knows which method to execute &mdash; it is purely based on the <code>:path</code> header.</p>
+    </div>
+
+    <h3>Why does the base class exist?</h3>
+    <ul>
+      <li><strong>Fixed signatures</strong> &mdash; Ensures you implement methods with the right parameter types</li>
+      <li><strong>Routing hooks</strong> &mdash; The generated <code>add_..._to_server</code> function knows the RPC paths and wires them up</li>
+      <li><strong>Safe defaults</strong> &mdash; Unimplemented methods return a proper gRPC error instead of crashing</li>
+    </ul>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 6: HTTP/2 -->
+  <!-- ========================================= -->
+  <section class="section" id="http2">
+    <h2><span class="section-num">6</span> HTTP/2 Basics Relevant to gRPC</h2>
+
+    <p>gRPC <strong>requires</strong> HTTP/2 (or HTTP/3 in newer implementations). Here's why:</p>
+
+    <h3>Key HTTP/2 Features gRPC Uses</h3>
+
+    <h4>1. Multiplexing</h4>
+    <p>HTTP/1.1 sends requests one at a time per connection (or opens many connections). HTTP/2 sends <strong>multiple requests and responses simultaneously</strong> over a single TCP connection, each on its own "stream". This means 100 gRPC calls can share one connection without blocking each other.</p>
+
+    <h4>2. Streams</h4>
+    <p>Each gRPC call gets its own HTTP/2 stream (identified by a stream ID). Streams are independent &mdash; if one stream stalls, others continue. This is the foundation for gRPC's streaming RPC types.</p>
+
+    <h4>3. Header Compression (HPACK)</h4>
+    <p>HTTP/2 compresses headers using HPACK. Since gRPC sends the same headers (<code>content-type: application/grpc</code>, <code>:path</code>) repeatedly, compression saves significant bandwidth.</p>
+
+    <h4>4. Flow Control</h4>
+    <p>HTTP/2 has per-stream and per-connection flow control. This prevents a fast sender from overwhelming a slow receiver &mdash; critical for streaming RPCs where one side might produce data faster than the other can consume it.</p>
+
+    <h4>5. Binary Framing</h4>
+    <p>HTTP/2 is a binary protocol (unlike HTTP/1.1 which is text). This means parsing is faster and less error-prone.</p>
+
+    <h3>HTTP/1.1 vs HTTP/2 for gRPC</h3>
+    <table class="comparison-table">
+      <tr><th>Feature</th><th>HTTP/1.1</th><th>HTTP/2</th></tr>
+      <tr><td>Multiplexing</td><td>No (one request per connection at a time)</td><td>Yes (many concurrent streams)</td></tr>
+      <tr><td>Header format</td><td>Text (repeated, verbose)</td><td>Binary + HPACK compressed</td></tr>
+      <tr><td>Streaming</td><td>Chunked transfer (limited)</td><td>First-class stream support</td></tr>
+      <tr><td>Server push</td><td>No</td><td>Yes (though gRPC doesn't use this)</td></tr>
+      <tr><td>Head-of-line blocking</td><td>Yes (at HTTP level)</td><td>No (at HTTP level, still at TCP level)</td></tr>
+    </table>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">Head-of-line blocking nuance</div>
+      <p>HTTP/2 solves head-of-line blocking at the <strong>HTTP level</strong> (streams are independent). But at the <strong>TCP level</strong>, packet loss still blocks all streams. This is why HTTP/3 (QUIC) uses UDP &mdash; and why gRPC is experimenting with HTTP/3 support.</p>
+    </div>
+
+    <details>
+      <summary>HTTP/2 stream lifecycle for a gRPC call</summary>
+      <div class="details-body">
+        <pre><code>Client                               Server
+  |                                     |
+  |--- HEADERS (stream 1) ------------>|  :path=/pkg.Svc/Method
+  |--- DATA (stream 1) --------------->|  [framed protobuf request]
+  |--- END_STREAM ---                   |
+  |                                     |
+  |<--- HEADERS (stream 1) ------------|  :status=200, content-type
+  |<--- DATA (stream 1) ---------------|  [framed protobuf response]
+  |<--- HEADERS (stream 1, trailers) --|  grpc-status=0
+  |      END_STREAM                     |</code></pre>
+        <p>A single gRPC unary call uses one HTTP/2 stream. The client sends HEADERS + DATA, the server responds with HEADERS + DATA + trailing HEADERS (trailers). The stream is then closed.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 7: gRPC FRAMING -->
+  <!-- ========================================= -->
+  <section class="section" id="grpc-framing">
+    <h2><span class="section-num">7</span> gRPC Framing</h2>
+
+    <h3>Why not just send raw protobuf bytes?</h3>
+    <p>HTTP/2 sends data in chunks (DATA frames), but those chunks don't align with message boundaries. If you're streaming multiple protobuf messages, the receiver needs to know where one message ends and the next begins. <span class="hl">gRPC adds a 5-byte frame header before each protobuf message</span> to solve this.</p>
+
+    <h3>The gRPC Frame Format</h3>
+    <div class="frame-viz">
+      <div class="frame-part fp-compress">
+        <div class="label">1 byte</div>
+        Compression<br>Flag
+      </div>
+      <div class="frame-part fp-length">
+        <div class="label">4 bytes</div>
+        Message<br>Length<br>(big-endian)
+      </div>
+      <div class="frame-part fp-payload">
+        <div class="label">N bytes</div>
+        Protobuf Payload<br>(the actual serialized message)
+      </div>
+    </div>
+
+    <table class="comparison-table">
+      <tr><th>Byte(s)</th><th>Name</th><th>Description</th></tr>
+      <tr><td><code>0</code></td><td>Compression flag</td><td><code>0</code> = not compressed, <code>1</code> = compressed (e.g., gzip)</td></tr>
+      <tr><td><code>1-4</code></td><td>Message length</td><td>4-byte big-endian unsigned integer. Tells you exactly how many bytes of protobuf data follow.</td></tr>
+      <tr><td><code>5..N</code></td><td>Protobuf payload</td><td>The serialized protobuf message bytes</td></tr>
+    </table>
+
+    <h3>Concrete Example</h3>
+    <p>Suppose our protobuf payload for <code>GetUserRequest(id=42)</code> serializes to 2 bytes: <code>08 2A</code>.</p>
+    <pre><code><span class="cmt">// Complete gRPC framed message (7 bytes total):</span>
+<span class="num">00</span>              <span class="cmt">// compression flag = 0 (not compressed)</span>
+<span class="num">00 00 00 02</span>     <span class="cmt">// message length = 2 (big-endian)</span>
+<span class="num">08 2A</span>           <span class="cmt">// protobuf payload: field 1 = 42</span></code></pre>
+
+    <div class="callout callout-purple">
+      <div class="callout-title">Why framing matters for streaming</div>
+      <p>In server-streaming RPCs, the server sends <strong>many</strong> protobuf messages on the same HTTP/2 stream. Without framing, the client would receive a blob of bytes with no way to know where one message ends and the next begins. The 5-byte header gives exact boundaries: <em>"the next 137 bytes are one message, then the 5 bytes after that start the next frame."</em></p>
+    </div>
+
+    <details>
+      <summary>What if compression is enabled?</summary>
+      <div class="details-body">
+        <p>If the compression flag byte is <code>1</code>, it means the protobuf payload is compressed (e.g., with gzip or snappy). The receiver must decompress the N bytes before deserializing them as protobuf. The compression algorithm is negotiated via the <code>grpc-encoding</code> header. Example:</p>
+        <pre><code>grpc-encoding: gzip
+
+<span class="num">01</span>              <span class="cmt">// compression flag = 1 (compressed!)</span>
+<span class="num">00 00 00 1F</span>     <span class="cmt">// message length = 31 bytes of gzipped data</span>
+<span class="num">1F 8B ...</span>       <span class="cmt">// gzip-compressed protobuf bytes</span></code></pre>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 8: PROTOCOL BUFFERS -->
+  <!-- ========================================= -->
+  <section class="section" id="protobuf">
+    <h2><span class="section-num">8</span> Protocol Buffers Explained</h2>
+
+    <h3>What is Protobuf?</h3>
+    <p><strong>Protocol Buffers</strong> (protobuf) is two things in one:</p>
+    <ol>
+      <li><strong>A schema language</strong> &mdash; Define your data structures in <code>.proto</code> files</li>
+      <li><strong>A binary serialization format</strong> &mdash; Convert those structures to compact bytes and back</li>
+    </ol>
+
+    <p>Think of it like JSON, but binary, smaller, faster, and with a strict schema.</p>
+
+    <h3>JSON vs Protobuf</h3>
+    <table class="comparison-table">
+      <tr><th>Aspect</th><th>JSON</th><th>Protobuf</th></tr>
+      <tr><td>Format</td><td>Text (human-readable)</td><td>Binary (not human-readable)</td></tr>
+      <tr><td>Size</td><td>Larger (field names repeated in every message)</td><td>Much smaller (field numbers, no names)</td></tr>
+      <tr><td>Speed</td><td>Slower (text parsing)</td><td>Faster (binary parsing, no name lookup)</td></tr>
+      <tr><td>Schema</td><td>Optional (JSON Schema exists but rare)</td><td>Required (.proto file is the contract)</td></tr>
+      <tr><td>Type Safety</td><td>Weak (everything is string/number)</td><td>Strong (int32, string, bool, enums...)</td></tr>
+      <tr><td>Field names on wire?</td><td>Yes ("name", "email" sent every time)</td><td><strong>No!</strong> Only field numbers are sent</td></tr>
+      <tr><td>Backward compat</td><td>Manual (hope nobody changes field names)</td><td>Built-in (field number rules)</td></tr>
+      <tr><td>Tooling</td><td>Universal (every language reads JSON)</td><td>Requires code generation (protoc)</td></tr>
+    </table>
+
+    <h3>Example: Same Data, JSON vs Protobuf</h3>
+    <pre><code><span class="cmt">// JSON (41 bytes as UTF-8):</span>
+{"id":7,"country":"IN"}
+
+<span class="cmt">// Protobuf (6 bytes):</span>
+<span class="num">08 07 12 02 49 4E</span></code></pre>
+
+    <div class="callout callout-info">
+      <div class="callout-title">Field Names Are NOT Sent!</div>
+      <p>This is a crucial point. In JSON, every message contains field names as strings: <code>"id"</code>, <code>"country"</code>. In protobuf, <strong>field names are never sent over the wire</strong>. Only compact <strong>field numbers</strong> are sent. Both sides use the <code>.proto</code> schema to know that field #1 is <code>id</code> and field #2 is <code>country</code>. This is a major reason why protobuf is so much smaller.</p>
+    </div>
+
+    <details>
+      <summary>How much smaller is protobuf in practice?</summary>
+      <div class="details-body">
+        <p>For small messages (like our example), protobuf is about <strong>7x smaller</strong> (6 bytes vs 41 bytes). For larger messages with many fields, the savings are typically <strong>3-10x</strong>. The savings come from:</p>
+        <ul>
+          <li>No field name strings</li>
+          <li>Compact variable-length integer encoding (varints)</li>
+          <li>No delimiters (no <code>{}</code>, <code>""</code>, <code>:</code>, <code>,</code>)</li>
+          <li>No whitespace</li>
+        </ul>
+        <p>In high-throughput systems processing millions of messages per second, this size difference translates directly to bandwidth savings and faster parsing.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 9: FIELD NUMBERS -->
+  <!-- ========================================= -->
+  <section class="section" id="field-numbers">
+    <h2><span class="section-num">9</span> Field Numbers Explained from Zero</h2>
+
+    <h3>What are field numbers?</h3>
+    <p>In a <code>.proto</code> message, every field has a <strong>permanent numeric ID</strong> assigned by <code>= N</code>:</p>
+
+    <pre><code><span class="kw">message</span> <span class="type">UserLocation</span> {
+  <span class="type">int32</span>  id      = <span class="num">1</span>;    <span class="cmt">// field number 1</span>
+  <span class="type">string</span> country = <span class="num">2</span>;    <span class="cmt">// field number 2</span>
+}</code></pre>
+
+    <p>These numbers are <strong>not values</strong>. They are <strong>identifiers</strong> for each field. Think of them like column numbers in a database table.</p>
+
+    <h3>Why use numbers instead of names?</h3>
+    <ul>
+      <li><strong>Compact encoding</strong> &mdash; Sending the number <code>1</code> takes 1 byte. Sending the string <code>"id"</code> takes 2+ bytes. For field <code>"country"</code>, that's 7+ bytes vs just 1 byte for number <code>2</code>.</li>
+      <li><strong>Backward compatibility</strong> &mdash; Field names can be renamed in the .proto file without breaking anything, because the wire format only uses numbers. As long as the number stays the same, old and new code can talk to each other.</li>
+      <li><strong>Fast lookup</strong> &mdash; Integers are faster to compare and switch on than strings.</li>
+    </ul>
+
+    <h3>Field Number Ranges</h3>
+    <table class="comparison-table">
+      <tr><th>Range</th><th>Notes</th></tr>
+      <tr><td><code>1 - 15</code></td><td>Encoded in 1 byte (key). <strong>Use for frequently used fields.</strong></td></tr>
+      <tr><td><code>16 - 2047</code></td><td>Encoded in 2 bytes (key).</td></tr>
+      <tr><td><code>2048 - 536870911</code></td><td>Larger but rarely needed.</td></tr>
+      <tr><td><code>19000 - 19999</code></td><td>Reserved by protobuf internally. Do not use!</td></tr>
+    </table>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">Pro Tip</div>
+      <p>Put your most common fields in the 1-15 range. They use only 1 byte for the field key, which saves space when you're sending millions of messages.</p>
+    </div>
+
+    <h3>Rules for field numbers</h3>
+    <ul>
+      <li>Each field in a message <strong>must</strong> have a unique number</li>
+      <li>Once assigned and deployed, a field number should <strong>never change</strong></li>
+      <li>If you remove a field, <strong>reserve its number</strong> so nobody reuses it</li>
+      <li>Numbers don't need to be sequential (you can have 1, 2, 5, 100)</li>
+    </ul>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 10: DECODE BYTES -->
+  <!-- ========================================= -->
+  <section class="section" id="decode-bytes">
+    <h2><span class="section-num">10</span> Decode Wire Bytes: The Deepest Part</h2>
+
+    <p>Let's decode real protobuf bytes by hand. This is where you truly understand how protobuf works at the lowest level.</p>
+
+    <h3>Our proto definition</h3>
+    <pre><code><span class="kw">message</span> <span class="type">UserLocation</span> {
+  <span class="type">int32</span>  id      = <span class="num">1</span>;    <span class="cmt">// field number 1</span>
+  <span class="type">string</span> country = <span class="num">2</span>;    <span class="cmt">// field number 2</span>
+}</code></pre>
+
+    <h3>The bytes on the wire</h3>
+    <p>Sending <code>UserLocation(id=7, country="IN")</code> produces these 6 hex bytes:</p>
+    <div class="byte-grid" style="margin-bottom: 36px;">
+      <div class="byte-cell b-key" data-label="key">08</div>
+      <div class="byte-cell b-val" data-label="value">07</div>
+      <div class="byte-cell b-key" data-label="key">12</div>
+      <div class="byte-cell b-len" data-label="length">02</div>
+      <div class="byte-cell b-str" data-label="'I'">49</div>
+      <div class="byte-cell b-str" data-label="'N'">4E</div>
+    </div>
+
+    <p>These are <strong>not random</strong>. Every byte has a specific meaning. Let's decode them.</p>
+
+    <h3>The Encoding Rule</h3>
+    <p>Each field is encoded as a <strong>[key][value]</strong> pair. The key byte encodes two things:</p>
+    <pre><code>key = (field_number &lt;&lt; 3) | wire_type</code></pre>
+    <p>In other words: take the field number, shift it left by 3 bits, and put the wire type in the last 3 bits.</p>
+
+    <h3>Wire Types</h3>
+    <table class="comparison-table">
+      <tr><th>Wire Type</th><th>Value</th><th>Used For</th><th>How to read value</th></tr>
+      <tr><td>Varint</td><td><code>0</code></td><td>int32, int64, uint32, bool, enum</td><td>Read bytes until MSB is 0</td></tr>
+      <tr><td>64-bit</td><td><code>1</code></td><td>fixed64, sfixed64, double</td><td>Read exactly 8 bytes</td></tr>
+      <tr><td>Length-delimited</td><td><code>2</code></td><td>string, bytes, embedded messages, repeated</td><td>Read length varint, then that many bytes</td></tr>
+      <tr><td>32-bit</td><td><code>5</code></td><td>fixed32, sfixed32, float</td><td>Read exactly 4 bytes</td></tr>
+    </table>
+
+    <hr class="divider">
+
+    <h3>Step 1: Decode <code>08</code></h3>
+
+    <pre><code><span class="cmt">// Hex 08 = Binary 0000 1000</span>
+<span class="cmt">// Split: last 3 bits = wire type, rest = field number</span>
+
+    0000 1  |  000
+    ─────     ───
+ field_number  wire_type
+
+field_number = 00001 = <span class="hl-green">1</span>
+wire_type    = 000   = <span class="hl-yellow">0 (varint)</span>
+
+<span class="cmt">// Verify: (1 &lt;&lt; 3) | 0 = 8 = 0x08 ✓</span></code></pre>
+
+    <p>So <code>08</code> means: <span class="hl-green">field #1</span>, <span class="hl-yellow">wire type 0 (varint)</span>.</p>
+
+    <h3>Step 2: Read the value for field #1</h3>
+    <p>Wire type 0 = varint. Read bytes until the <strong>most significant bit (MSB) is 0</strong>:</p>
+    <pre><code><span class="cmt">// Next byte: 07 = 0000 0111</span>
+<span class="cmt">// MSB is 0, so this is the only byte of the varint</span>
+<span class="cmt">// Value = 0000111 = 7</span>
+
+field #1 (id) = <span class="hl-green">7</span></code></pre>
+
+    <div class="callout callout-success">
+      <div class="callout-title">Decoded so far</div>
+      <p><code>08 07</code> = field #1 (id) = <strong>7</strong></p>
+    </div>
+
+    <hr class="divider">
+
+    <h3>Step 3: Decode <code>12</code></h3>
+    <pre><code><span class="cmt">// Hex 12 = Decimal 18 = Binary 0001 0010</span>
+<span class="cmt">// Split:</span>
+
+    0001 0  |  010
+    ─────     ───
+ field_number  wire_type
+
+field_number = 00010 = <span class="hl-green">2</span>
+wire_type    = 010   = <span class="hl-yellow">2 (length-delimited)</span>
+
+<span class="cmt">// Verify: (2 &lt;&lt; 3) | 2 = 16 + 2 = 18 = 0x12 ✓</span></code></pre>
+
+    <p>So <code>12</code> means: <span class="hl-green">field #2</span>, <span class="hl-yellow">wire type 2 (length-delimited)</span>.</p>
+
+    <h3>Step 4: Read the length</h3>
+    <p>For wire type 2, the next varint tells us how many bytes of data follow:</p>
+    <pre><code><span class="cmt">// Next byte: 02</span>
+<span class="cmt">// This is a varint = 2</span>
+<span class="cmt">// So we read the next 2 bytes as the string data</span></code></pre>
+
+    <h3>Step 5: Read 2 bytes of string data</h3>
+    <pre><code><span class="cmt">// Next 2 bytes: 49 4E</span>
+<span class="cmt">// 0x49 = ASCII 'I'</span>
+<span class="cmt">// 0x4E = ASCII 'N'</span>
+<span class="cmt">// String = "IN"</span>
+
+field #2 (country) = <span class="hl-green">"IN"</span></code></pre>
+
+    <div class="callout callout-success">
+      <div class="callout-title">Final Decoded Result</div>
+      <p><code>08 07 12 02 49 4E</code></p>
+      <ul>
+        <li>Field #1 (<code>id</code>) = <strong>7</strong></li>
+        <li>Field #2 (<code>country</code>) = <strong>"IN"</strong></li>
+      </ul>
+      <p>That's it! Six bytes encode the entire message <code>UserLocation(id=7, country="IN")</code>.</p>
+    </div>
+
+    <details>
+      <summary>What are varints and how do they work?</summary>
+      <div class="details-body">
+        <p>A <strong>varint</strong> (variable-length integer) is protobuf's way of encoding integers compactly. The idea:</p>
+        <ul>
+          <li>Each byte contributes 7 bits of data</li>
+          <li>The <strong>most significant bit (MSB)</strong> is a continuation flag: <code>1</code> = more bytes follow, <code>0</code> = this is the last byte</li>
+        </ul>
+        <pre><code><span class="cmt">// Encoding the number 300:</span>
+300 = 100101100 in binary (9 bits, needs 2 varint bytes)
+
+Split into 7-bit groups (LSB first):
+  0101100  0000010
+Add MSB flags:
+  <span class="hl-red">1</span>0101100  <span class="hl-green">0</span>0000010
+  ↑ more     ↑ last
+
+Result: AC 02 (hex)
+
+<span class="cmt">// Decoding AC 02:</span>
+AC = <span class="hl-red">1</span>0101100 → drop MSB → 0101100
+02 = <span class="hl-green">0</span>0000010 → drop MSB → 0000010
+Concatenate (LSB first): 0000010 0101100 = 100101100 = 300 ✓</code></pre>
+        <p>Small numbers (0-127) fit in <strong>1 byte</strong>. This makes varints great for typical field values.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>What about negative numbers? (ZigZag encoding)</summary>
+      <div class="details-body">
+        <p>Regular varints are bad for negative numbers. In two's complement, -1 is a huge unsigned number (all 1 bits), which takes 10 bytes as a varint!</p>
+        <p>Protobuf solves this with <strong>sint32/sint64</strong> types that use <strong>ZigZag encoding</strong>:</p>
+        <pre><code><span class="cmt">// ZigZag maps signed to unsigned:</span>
+ 0 → 0
+-1 → 1
+ 1 → 2
+-2 → 3
+ 2 → 4
+...
+
+<span class="cmt">// Formula:</span>
+zigzag(n) = (n &lt;&lt; 1) ^ (n &gt;&gt; 31)   <span class="cmt">// for sint32</span></code></pre>
+        <p>This way, small negative numbers also encode in few bytes. Use <code>sint32</code>/<code>sint64</code> when your field often has negative values.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 11: BACKWARD COMPAT -->
+  <!-- ========================================= -->
+  <section class="section" id="backward-compat">
+    <h2><span class="section-num">11</span> Backward Compatibility: Skipping Unknown Fields</h2>
+
+    <h3>The Scenario</h3>
+    <p>Imagine an old client that only knows about field #1 (<code>id</code>). The server sends a message with both field #1 and field #2 (<code>country</code>). What happens?</p>
+
+    <pre><code><span class="cmt">// Old client's proto (only knows field 1):</span>
+<span class="kw">message</span> <span class="type">UserLocation</span> {
+  <span class="type">int32</span> id = <span class="num">1</span>;
+}
+
+<span class="cmt">// Server sends bytes: 08 07 12 02 49 4E</span>
+<span class="cmt">//                      ↑field 1  ↑field 2 (unknown to old client)</span></code></pre>
+
+    <h3>How the Old Client Handles It</h3>
+    <ol>
+      <li>Reads <code>08</code> &rarr; field #1, wire type 0 (varint). Reads value <code>07</code> = 7. Stores <code>id = 7</code>.</li>
+      <li>Reads <code>12</code> &rarr; field #2, wire type 2 (length-delimited). <strong>Old client doesn't know field #2!</strong></li>
+      <li>But it <strong>does</strong> know wire type 2 means "read a length, then skip that many bytes".</li>
+      <li>Reads length <code>02</code>, then <strong>skips 2 bytes</strong> (<code>49 4E</code>).</li>
+      <li>Continues parsing. Done!</li>
+    </ol>
+
+    <div class="callout callout-success">
+      <div class="callout-title">This is the magic of protobuf</div>
+      <p>The old client <strong>doesn't crash</strong>. It doesn't need to know what field #2 is. It uses the <strong>wire type</strong> to figure out how to skip the unknown data:</p>
+      <ul>
+        <li>Wire type 0 (varint): read bytes until MSB is 0, skip them</li>
+        <li>Wire type 1 (64-bit): skip exactly 8 bytes</li>
+        <li>Wire type 2 (length-delimited): read length, skip that many bytes</li>
+        <li>Wire type 5 (32-bit): skip exactly 4 bytes</li>
+      </ul>
+      <p><strong>This is built into protobuf's decoding rules.</strong> Every protobuf decoder can skip unknown fields by design.</p>
+    </div>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">Why this matters</div>
+      <p>This is what makes protobuf <strong>forward-compatible</strong>. You can add new fields to your proto file, and old clients/servers that don't know about them will simply skip the unknown bytes. No crashes, no errors. This is critical for rolling deployments where not all services update at the same time.</p>
+    </div>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 12: REST vs gRPC -->
+  <!-- ========================================= -->
+  <section class="section" id="rest-vs-grpc">
+    <h2><span class="section-num">12</span> REST vs gRPC</h2>
+
+    <h3>Both send requests, but...</h3>
+    <p><strong>REST</strong> is <em>resource-oriented</em>: you think in terms of URLs and CRUD operations on resources (<code>GET /users/42</code>). <strong>gRPC</strong> is <em>method-oriented</em>: you think in terms of calling specific functions (<code>GetUser(id=42)</code>).</p>
+
+    <h3>Side-by-Side Comparison</h3>
+    <table class="comparison-table">
+      <tr><th>Aspect</th><th>REST</th><th>gRPC</th></tr>
+      <tr><td>Architecture</td><td>Resource-based (nouns: <code>/users</code>, <code>/orders</code>)</td><td>Method-based (verbs: <code>GetUser</code>, <code>CreateOrder</code>)</td></tr>
+      <tr><td>Transport</td><td>HTTP/1.1 (usually)</td><td>HTTP/2 (required)</td></tr>
+      <tr><td>Data format</td><td>JSON (text, human-readable)</td><td>Protobuf (binary, compact)</td></tr>
+      <tr><td>Contract</td><td>OpenAPI/Swagger (optional, often drift)</td><td><code>.proto</code> file (required, always in sync)</td></tr>
+      <tr><td>Code generation</td><td>Optional (swagger-codegen, etc.)</td><td>Built-in (protoc generates client + server)</td></tr>
+      <tr><td>Type safety</td><td>Weak (JSON has no int32 vs int64)</td><td>Strong (proto types enforced at compile time)</td></tr>
+      <tr><td>Streaming</td><td>Limited (SSE, WebSocket are separate)</td><td>Native (4 streaming modes built-in)</td></tr>
+      <tr><td>Browser support</td><td>Native (fetch, XHR)</td><td>Needs gRPC-Web proxy</td></tr>
+      <tr><td>Caching</td><td>Easy (HTTP caching, CDNs)</td><td>Hard (all POST, binary body)</td></tr>
+      <tr><td>Tooling</td><td>curl, Postman, browser dev tools</td><td>grpcurl, grpcui, Evans</td></tr>
+      <tr><td>Human readability</td><td>High (JSON is text)</td><td>Low (binary on wire)</td></tr>
+      <tr><td>Performance</td><td>Good</td><td>Better (binary + multiplexed + compressed)</td></tr>
+      <tr><td>Best for</td><td>Public APIs, web frontends, simple CRUD</td><td>Microservices, internal APIs, streaming, real-time</td></tr>
+    </table>
+
+    <h3>Browser Access &amp; gRPC-Web</h3>
+    <p>Browsers can't make raw HTTP/2 requests with the right framing for gRPC. <strong>gRPC-Web</strong> is a compatibility layer:</p>
+    <ul>
+      <li>A JavaScript client library that wraps gRPC calls in HTTP/1.1-compatible requests</li>
+      <li>Requires an <strong>Envoy proxy</strong> (or similar) that translates gRPC-Web to native gRPC</li>
+      <li>Supports unary and server-streaming only (no client or bidi streaming)</li>
+    </ul>
+
+    <div class="callout callout-info">
+      <div class="callout-title">When to use what?</div>
+      <p><strong>REST</strong> when: building public APIs, need browser access, want easy caching, team is familiar with REST.<br>
+      <strong>gRPC</strong> when: microservice-to-microservice communication, need streaming, want strict contracts, performance matters, polyglot services (many languages).</p>
+    </div>
+
+    <details>
+      <summary>Same operation in REST vs gRPC</summary>
+      <div class="details-body">
+        <pre><code><span class="cmt">/* ---- REST ---- */</span>
+<span class="kw">GET</span> /api/v1/users/42 HTTP/1.1
+Host: api.example.com
+Accept: application/json
+
+<span class="cmt">// Response (JSON):</span>
+{
+  "id": 42,
+  "name": "Alice",
+  "email": "alice@example.com"
+}
+
+<span class="cmt">/* ---- gRPC ---- */</span>
+<span class="kw">POST</span> /user.UserService/GetUser HTTP/2
+content-type: application/grpc
+
+<span class="cmt">// Request body: 5-byte frame + protobuf(id=42)</span>
+<span class="cmt">// Response body: 5-byte frame + protobuf(id=42, name="Alice", email="alice@example.com")</span>
+<span class="cmt">// Trailers: grpc-status: 0</span></code></pre>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 13: STREAMING -->
+  <!-- ========================================= -->
+  <section class="section" id="streaming">
+    <h2><span class="section-num">13</span> Streaming (All 4 Types)</h2>
+
+    <p>gRPC supports four communication patterns. All use the same HTTP/2 stream + gRPC framing mechanism.</p>
+
+    <div class="stream-grid">
+      <div class="stream-card">
+        <h4>1. Unary (Request-Response)</h4>
+        <div class="arrow">Client ──[1 msg]──▶ Server</div>
+        <div class="arrow">Client ◀──[1 msg]── Server</div>
+        <p>Classic request-response. Like a normal REST call. Client sends one message, gets one response.</p>
+        <pre><code><span class="kw">rpc</span> <span class="fn">GetUser</span>(<span class="type">GetUserRequest</span>)
+    <span class="kw">returns</span> (<span class="type">GetUserResponse</span>);</code></pre>
+      </div>
+
+      <div class="stream-card">
+        <h4>2. Server Streaming</h4>
+        <div class="arrow">Client ──[1 msg]──▶ Server</div>
+        <div class="arrow">Client ◀──[msg1, msg2, ...]── Server</div>
+        <p>Client sends one request, server sends back a stream of responses. Example: downloading a large dataset in chunks.</p>
+        <pre><code><span class="kw">rpc</span> <span class="fn">ListUsers</span>(<span class="type">ListUsersRequest</span>)
+    <span class="kw">returns</span> (<span class="kw">stream</span> <span class="type">User</span>);</code></pre>
+      </div>
+
+      <div class="stream-card">
+        <h4>3. Client Streaming</h4>
+        <div class="arrow">Client ──[msg1, msg2, ...]──▶ Server</div>
+        <div class="arrow">Client ◀──[1 msg]── Server</div>
+        <p>Client sends a stream of messages, server responds once when done. Example: uploading a file in chunks.</p>
+        <pre><code><span class="kw">rpc</span> <span class="fn">UploadPhoto</span>(<span class="kw">stream</span> <span class="type">Chunk</span>)
+    <span class="kw">returns</span> (<span class="type">UploadResult</span>);</code></pre>
+      </div>
+
+      <div class="stream-card">
+        <h4>4. Bidirectional Streaming</h4>
+        <div class="arrow">Client ──[msgs...]──▶ Server</div>
+        <div class="arrow">Client ◀──[msgs...]── Server</div>
+        <p>Both sides send streams simultaneously. Example: chat application, real-time collaboration.</p>
+        <pre><code><span class="kw">rpc</span> <span class="fn">Chat</span>(<span class="kw">stream</span> <span class="type">ChatMessage</span>)
+    <span class="kw">returns</span> (<span class="kw">stream</span> <span class="type">ChatMessage</span>);</code></pre>
+      </div>
+    </div>
+
+    <h3>How Streaming Works with HTTP/2 + Framing</h3>
+    <p>All streaming types use a <strong>single HTTP/2 stream</strong>. Multiple messages are sent as <strong>multiple gRPC framed messages</strong> on that stream:</p>
+
+    <pre><code><span class="cmt">// Server streaming: server sends 3 User messages on one HTTP/2 stream</span>
+
+<span class="cmt">// Message 1:</span>
+[<span class="num">00</span>] [<span class="num">00 00 00 15</span>] [<span class="num">protobuf bytes for User #1...</span>]
+<span class="cmt">// Message 2:</span>
+[<span class="num">00</span>] [<span class="num">00 00 00 12</span>] [<span class="num">protobuf bytes for User #2...</span>]
+<span class="cmt">// Message 3:</span>
+[<span class="num">00</span>] [<span class="num">00 00 00 18</span>] [<span class="num">protobuf bytes for User #3...</span>]
+<span class="cmt">// Then trailers: grpc-status: 0 (stream ends)</span></code></pre>
+
+    <div class="callout callout-purple">
+      <div class="callout-title">Key insight</div>
+      <p>Each message gets its own 5-byte frame (compression flag + length). The receiver reads the length, extracts exactly that many bytes, deserializes one message, then reads the next frame. This is why gRPC framing exists &mdash; without it, you couldn't tell where one message ends and the next begins on a continuous byte stream.</p>
+    </div>
+
+    <details>
+      <summary>Client-side code example for server streaming (Python)</summary>
+      <div class="details-body">
+        <pre><code><span class="cmt"># Server streaming: client sends one request, iterates over stream of responses</span>
+request = <span class="type">ListUsersRequest</span>(page_size=<span class="num">100</span>)
+
+<span class="kw">for</span> user <span class="kw">in</span> stub.<span class="fn">ListUsers</span>(request):
+    <span class="cmt"># Each 'user' is automatically deserialized from one gRPC frame</span>
+    print(f<span class="str">"Got user: {user.name}"</span>)
+
+<span class="cmt"># The loop ends when the server closes the stream (sends trailers)</span></code></pre>
+      </div>
+    </details>
+
+    <details>
+      <summary>Bidi streaming example: Chat (Python)</summary>
+      <div class="details-body">
+        <pre><code><span class="kw">def</span> <span class="fn">generate_messages</span>():
+    <span class="kw">yield</span> <span class="type">ChatMessage</span>(text=<span class="str">"Hello!"</span>)
+    <span class="kw">yield</span> <span class="type">ChatMessage</span>(text=<span class="str">"How are you?"</span>)
+    <span class="kw">yield</span> <span class="type">ChatMessage</span>(text=<span class="str">"Bye!"</span>)
+
+<span class="cmt"># Both sending and receiving happen concurrently</span>
+responses = stub.<span class="fn">Chat</span>(<span class="fn">generate_messages</span>())
+
+<span class="kw">for</span> response <span class="kw">in</span> responses:
+    print(f<span class="str">"Server said: {response.text}"</span>)</code></pre>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 14: PRODUCTION ESSENTIALS -->
+  <!-- ========================================= -->
+  <section class="section" id="production">
+    <h2><span class="section-num">14</span> Production Essentials</h2>
+
+    <h3>Deadlines &amp; Timeouts</h3>
+    <p>Every gRPC call should have a <strong>deadline</strong> &mdash; a point in time by which the call must complete. If the deadline passes, the call fails with <code>DEADLINE_EXCEEDED</code>.</p>
+    <pre><code><span class="cmt"># Python: set a 5-second timeout</span>
+response = stub.<span class="fn">GetUser</span>(request, timeout=<span class="num">5.0</span>)
+
+<span class="cmt"># If the server takes > 5 seconds:</span>
+<span class="cmt"># → raises grpc.RpcError with code DEADLINE_EXCEEDED</span></code></pre>
+
+    <div class="callout callout-danger">
+      <div class="callout-title">Always set deadlines!</div>
+      <p>Without deadlines, a stuck server can cause cascading failures as clients wait forever, consuming threads and connections. Deadlines propagate: if Service A calls Service B with a 5s deadline, and B calls C, then C inherits what's left of that deadline.</p>
+    </div>
+
+    <h3>Metadata (Headers &amp; Trailers)</h3>
+    <p>Metadata is gRPC's version of HTTP headers. Key-value pairs sent at the start (headers) and end (trailers) of a call.</p>
+    <pre><code><span class="cmt"># Send metadata with a call</span>
+metadata = [(<span class="str">'authorization'</span>, <span class="str">'Bearer token123'</span>),
+            (<span class="str">'x-request-id'</span>, <span class="str">'abc-def-ghi'</span>)]
+response = stub.<span class="fn">GetUser</span>(request, metadata=metadata)
+
+<span class="cmt"># Read response metadata</span>
+<span class="cmt"># Initial metadata (headers) + trailing metadata (trailers)</span></code></pre>
+
+    <h3>Status Codes</h3>
+    <p>gRPC has its own set of status codes (not HTTP status codes!):</p>
+    <div class="status-grid">
+      <div class="status-item"><div class="code-name">OK (0)</div><div class="code-desc">Success</div></div>
+      <div class="status-item"><div class="code-name">CANCELLED (1)</div><div class="code-desc">Client cancelled the call</div></div>
+      <div class="status-item"><div class="code-name">INVALID_ARGUMENT (3)</div><div class="code-desc">Bad request data</div></div>
+      <div class="status-item"><div class="code-name">DEADLINE_EXCEEDED (4)</div><div class="code-desc">Timeout</div></div>
+      <div class="status-item"><div class="code-name">NOT_FOUND (5)</div><div class="code-desc">Resource not found</div></div>
+      <div class="status-item"><div class="code-name">ALREADY_EXISTS (6)</div><div class="code-desc">Duplicate resource</div></div>
+      <div class="status-item"><div class="code-name">PERMISSION_DENIED (7)</div><div class="code-desc">Not authorized</div></div>
+      <div class="status-item"><div class="code-name">RESOURCE_EXHAUSTED (8)</div><div class="code-desc">Rate limit / quota</div></div>
+      <div class="status-item"><div class="code-name">UNIMPLEMENTED (12)</div><div class="code-desc">Method not implemented</div></div>
+      <div class="status-item"><div class="code-name">INTERNAL (13)</div><div class="code-desc">Server bug</div></div>
+      <div class="status-item"><div class="code-name">UNAVAILABLE (14)</div><div class="code-desc">Service down (retryable)</div></div>
+      <div class="status-item"><div class="code-name">UNAUTHENTICATED (16)</div><div class="code-desc">No valid credentials</div></div>
+    </div>
+
+    <div class="callout callout-info">
+      <div class="callout-title">gRPC status vs HTTP status</div>
+      <p>gRPC status codes are sent in <strong>trailers</strong> (<code>grpc-status</code> header), not as the HTTP response code. The HTTP status is almost always 200 for gRPC &mdash; the real status is in the trailers. This is because the status is only known after the response body is fully sent (especially for streaming).</p>
+    </div>
+
+    <h3>Interceptors (Middleware)</h3>
+    <p>Interceptors let you add cross-cutting logic to every gRPC call (like Express middleware for REST):</p>
+    <ul>
+      <li><strong>Client interceptors</strong>: add auth tokens, logging, metrics, retries</li>
+      <li><strong>Server interceptors</strong>: authentication, rate limiting, logging, error handling</li>
+    </ul>
+
+    <pre><code><span class="cmt"># Python server interceptor example</span>
+<span class="kw">class</span> <span class="type">AuthInterceptor</span>(grpc.ServerInterceptor):
+    <span class="kw">def</span> <span class="fn">intercept_service</span>(self, continuation, handler_call_details):
+        metadata = dict(handler_call_details.invocation_metadata)
+        token = metadata.get(<span class="str">'authorization'</span>)
+        <span class="kw">if not</span> <span class="fn">validate_token</span>(token):
+            <span class="kw">return</span> <span class="fn">_abort</span>(grpc.StatusCode.UNAUTHENTICATED)
+        <span class="kw">return</span> <span class="fn">continuation</span>(handler_call_details)
+
+server = grpc.<span class="fn">server</span>(
+    futures.<span class="fn">ThreadPoolExecutor</span>(),
+    interceptors=[<span class="type">AuthInterceptor</span>()]
+)</code></pre>
+
+    <h3>Retries &amp; Load Balancing</h3>
+    <p>gRPC has built-in support for:</p>
+    <ul>
+      <li><strong>Client-side retry policies</strong>: automatically retry failed calls with backoff, configurable per method</li>
+      <li><strong>Client-side load balancing</strong>: the client resolves service names to multiple addresses and distributes calls (round-robin, pick-first, or custom)</li>
+      <li><strong>Health checking</strong>: servers expose a standard health check service; load balancers use it to route only to healthy backends</li>
+    </ul>
+
+    <details>
+      <summary>Retry policy configuration example</summary>
+      <div class="details-body">
+        <pre><code><span class="cmt">// Service config JSON (set on the channel)</span>
+{
+  "methodConfig": [{
+    "name": [{"service": "user.UserService"}],
+    "retryPolicy": {
+      "maxAttempts": 3,
+      "initialBackoff": "0.1s",
+      "maxBackoff": "1s",
+      "backoffMultiplier": 2,
+      "retryableStatusCodes": ["UNAVAILABLE", "DEADLINE_EXCEEDED"]
+    }
+  }]
+}</code></pre>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 15: SECURITY -->
+  <!-- ========================================= -->
+  <section class="section" id="security">
+    <h2><span class="section-num">15</span> Security</h2>
+
+    <h3>TLS (Transport Layer Security)</h3>
+    <p>In production, gRPC should <strong>always</strong> use TLS. This encrypts all data on the wire:</p>
+    <pre><code><span class="cmt"># Secure channel (TLS)</span>
+credentials = grpc.<span class="fn">ssl_channel_credentials</span>(
+    root_certificates=<span class="fn">open</span>(<span class="str">'ca.crt'</span>, <span class="str">'rb'</span>).<span class="fn">read</span>()
+)
+channel = grpc.<span class="fn">secure_channel</span>(<span class="str">'api.example.com:443'</span>, credentials)
+
+<span class="cmt"># Insecure channel (dev only!)</span>
+channel = grpc.<span class="fn">insecure_channel</span>(<span class="str">'localhost:50051'</span>)</code></pre>
+
+    <h3>mTLS (Mutual TLS)</h3>
+    <p>In regular TLS, only the <strong>client verifies the server</strong> (is this really api.example.com?). In mTLS, <strong>both sides verify each other</strong>:</p>
+    <ul>
+      <li>Client presents its certificate to the server</li>
+      <li>Server presents its certificate to the client</li>
+      <li>Both verify the other's identity</li>
+    </ul>
+    <p>mTLS is common in <strong>service-to-service</strong> communication (microservices in Kubernetes, for example), where every service has its own identity certificate.</p>
+
+    <div class="callout callout-info">
+      <div class="callout-title">mTLS in practice</div>
+      <p>Tools like <strong>Istio</strong>, <strong>Linkerd</strong> (service meshes), or <strong>cert-manager</strong> handle mTLS automatically. Each pod gets a certificate, and the mesh ensures all gRPC traffic between services is mutually authenticated and encrypted, with zero code changes.</p>
+    </div>
+
+    <details>
+      <summary>Per-call authentication (token-based)</summary>
+      <div class="details-body">
+        <p>Besides TLS, gRPC supports per-call credentials via metadata:</p>
+        <pre><code><span class="cmt"># Attach a token to every call via call credentials</span>
+<span class="kw">class</span> <span class="type">TokenAuth</span>(grpc.AuthMetadataPlugin):
+    <span class="kw">def</span> <span class="fn">__call__</span>(self, context, callback):
+        callback([(<span class="str">'authorization'</span>, <span class="str">'Bearer my-jwt-token'</span>)], <span class="kw">None</span>)
+
+call_creds = grpc.<span class="fn">metadata_call_credentials</span>(<span class="type">TokenAuth</span>())
+
+<span class="cmt"># Combine with channel-level TLS</span>
+composite_creds = grpc.<span class="fn">composite_channel_credentials</span>(
+    ssl_creds, call_creds
+)
+channel = grpc.<span class="fn">secure_channel</span>(<span class="str">'api.example.com:443'</span>, composite_creds)</code></pre>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 16: PROTO EVOLUTION RULES -->
+  <!-- ========================================= -->
+  <section class="section" id="proto-evolution">
+    <h2><span class="section-num">16</span> Protobuf Evolution Rules (Very Important)</h2>
+
+    <p>As your system evolves, you'll need to change your <code>.proto</code> files. Some changes are safe, some will break everything. Here are the rules:</p>
+
+    <h3>Safe Changes (DO these)</h3>
+    <div class="tag-row">
+      <span class="tag tag-green">SAFE</span>
+    </div>
+    <ul>
+      <li><strong>Add new fields</strong> with <strong>new, unused field numbers</strong> &mdash; old clients skip them</li>
+      <li><strong>Remove fields</strong> &mdash; but <code>reserve</code> their numbers and names!</li>
+      <li><strong>Rename fields</strong> &mdash; field names aren't on the wire, only numbers matter</li>
+      <li><strong>Add new RPC methods</strong> to a service &mdash; old clients won't call them</li>
+      <li><strong>Add new services</strong> &mdash; existing clients unaffected</li>
+    </ul>
+
+    <pre><code><span class="cmt">// Version 1:</span>
+<span class="kw">message</span> <span class="type">User</span> {
+  <span class="type">int32</span>  id    = <span class="num">1</span>;
+  <span class="type">string</span> name  = <span class="num">2</span>;
+}
+
+<span class="cmt">// Version 2 (safe evolution):</span>
+<span class="kw">message</span> <span class="type">User</span> {
+  <span class="type">int32</span>  id    = <span class="num">1</span>;
+  <span class="type">string</span> name  = <span class="num">2</span>;
+  <span class="type">string</span> email = <span class="num">3</span>;   <span class="cmt">// NEW field with NEW number</span>
+  <span class="kw">reserved</span> <span class="num">4</span>;         <span class="cmt">// number 4 was used by a removed field</span>
+  <span class="kw">reserved</span> <span class="str">"phone"</span>;   <span class="cmt">// name "phone" was a removed field</span>
+}</code></pre>
+
+    <h3>Dangerous Changes (DON'T do these)</h3>
+    <div class="tag-row">
+      <span class="tag tag-red">BREAKING</span>
+    </div>
+    <ul>
+      <li><span class="hl-red">Change a field number</span> &mdash; old data with the old number becomes garbage</li>
+      <li><span class="hl-red">Reuse a deleted field number</span> &mdash; old messages with that number will decode as the wrong field!</li>
+      <li><span class="hl-red">Change a field type incompatibly</span> (e.g., <code>int32</code> &rarr; <code>string</code>) &mdash; wire format is different</li>
+      <li><span class="hl-red">Change package or service name</span> &mdash; breaks the RPC <code>:path</code> routing</li>
+    </ul>
+
+    <h3>Why Reusing Field Numbers Breaks Everything</h3>
+    <pre><code><span class="cmt">// Version 1: field 3 was a string</span>
+<span class="kw">message</span> <span class="type">User</span> {
+  <span class="type">int32</span>  id    = <span class="num">1</span>;
+  <span class="type">string</span> name  = <span class="num">2</span>;
+  <span class="type">string</span> phone = <span class="num">3</span>;  <span class="cmt">// wire type 2 (length-delimited)</span>
+}
+
+<span class="cmt">// Version 2: BAD! Reused field 3 as int32</span>
+<span class="kw">message</span> <span class="type">User</span> {
+  <span class="type">int32</span>  id    = <span class="num">1</span>;
+  <span class="type">string</span> name  = <span class="num">2</span>;
+  <span class="type">int32</span>  age   = <span class="num">3</span>;  <span class="cmt">// wire type 0 (varint) ← DIFFERENT!</span>
+}
+
+<span class="cmt">// Old message with phone="555-1234" (field 3, wire type 2)</span>
+<span class="cmt">// New code sees field 3, expects wire type 0 (varint)</span>
+<span class="cmt">// → DECODING ERROR or CORRUPT DATA!</span></code></pre>
+
+    <div class="callout callout-danger">
+      <div class="callout-title">Golden Rule</div>
+      <p>Once a field number is used in production, it is <strong>forever taken</strong>. If you remove a field, <code>reserve</code> its number so no one accidentally reuses it. Think of field numbers like Social Security numbers &mdash; they don't get recycled.</p>
+    </div>
+
+    <h3>Compatible Type Changes</h3>
+    <p>Some type changes <em>are</em> compatible because they share the same wire type:</p>
+    <table class="comparison-table">
+      <tr><th>Compatible group</th><th>Wire type</th></tr>
+      <tr><td><code>int32</code>, <code>uint32</code>, <code>int64</code>, <code>uint64</code>, <code>bool</code></td><td>0 (varint)</td></tr>
+      <tr><td><code>sint32</code>, <code>sint64</code></td><td>0 (varint, zigzag)</td></tr>
+      <tr><td><code>string</code>, <code>bytes</code></td><td>2 (length-delimited)</td></tr>
+      <tr><td><code>fixed32</code>, <code>sfixed32</code>, <code>float</code></td><td>5 (32-bit)</td></tr>
+      <tr><td><code>fixed64</code>, <code>sfixed64</code>, <code>double</code></td><td>1 (64-bit)</td></tr>
+    </table>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 17: CHANNELS & CONNECTIONS -->
+  <!-- ========================================= -->
+  <section class="section" id="channel-deep">
+    <h2><span class="section-num">17</span> Channels &amp; Connections (Deep Dive)</h2>
+
+    <h3>Channel Lifecycle</h3>
+    <p>A gRPC channel goes through these states:</p>
+    <pre><code>IDLE  →  CONNECTING  →  READY  →  (calls flow)
+                ↑         ↓
+               TRANSIENT_FAILURE
+                      ↓
+                  (backoff, retry connect)
+                      ↓
+                   SHUTDOWN</code></pre>
+
+    <ul>
+      <li><strong>IDLE</strong>: No connection yet. Will connect on first RPC call (lazy connection).</li>
+      <li><strong>CONNECTING</strong>: Establishing TCP + TLS handshake.</li>
+      <li><strong>READY</strong>: Connected. RPCs can flow.</li>
+      <li><strong>TRANSIENT_FAILURE</strong>: Connection lost. Reconnecting with exponential backoff.</li>
+      <li><strong>SHUTDOWN</strong>: Channel closed. No more RPCs.</li>
+    </ul>
+
+    <h3>Subchannels</h3>
+    <p>When the target resolves to <strong>multiple addresses</strong> (e.g., behind a DNS record with multiple IPs), the channel creates one <strong>subchannel</strong> per address. The load balancer policy decides which subchannel to use for each call.</p>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">Best Practice</div>
+      <p><strong>Create one channel per target and reuse it.</strong> Channels are expensive to create (DNS resolution, TCP connections, TLS handshake) but cheap to use. Creating a new channel per RPC is a common performance mistake.</p>
+    </div>
+
+    <details>
+      <summary>Keep-alive and connection management</summary>
+      <div class="details-body">
+        <p>gRPC channels send periodic <strong>HTTP/2 PING frames</strong> to keep the connection alive and detect dead connections:</p>
+        <pre><code><span class="cmt">// Channel options (Go example)</span>
+grpc.WithKeepaliveParams(keepalive.ClientParameters{
+    Time:                <span class="num">30</span> * time.Second,  <span class="cmt">// send ping every 30s</span>
+    Timeout:             <span class="num">10</span> * time.Second,  <span class="cmt">// wait 10s for pong</span>
+    PermitWithoutStream: <span class="kw">true</span>,             <span class="cmt">// ping even with no active RPCs</span>
+})</code></pre>
+        <p>If a PING gets no response within the timeout, the channel transitions to TRANSIENT_FAILURE and reconnects.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 18: ERROR HANDLING -->
+  <!-- ========================================= -->
+  <section class="section" id="error-handling">
+    <h2><span class="section-num">18</span> Error Handling Patterns</h2>
+
+    <h3>Rich Error Details</h3>
+    <p>gRPC status codes are useful but limited. For richer errors, gRPC supports <strong>error details</strong> &mdash; additional protobuf messages attached to the error:</p>
+
+    <pre><code><span class="cmt"># Server: return rich error</span>
+<span class="kw">from</span> google.rpc <span class="kw">import</span> error_details_pb2, status_pb2
+<span class="kw">from</span> grpc_status <span class="kw">import</span> rpc_status
+
+status = status_pb2.<span class="type">Status</span>(
+    code=code_pb2.INVALID_ARGUMENT,
+    message=<span class="str">"Invalid user data"</span>,
+    details=[
+        any_pb2.<span class="type">Any</span>().<span class="fn">Pack</span>(
+            error_details_pb2.<span class="type">BadRequest</span>(
+                field_violations=[
+                    error_details_pb2.BadRequest.<span class="type">FieldViolation</span>(
+                        field=<span class="str">"email"</span>,
+                        description=<span class="str">"Invalid email format"</span>
+                    )
+                ]
+            )
+        )
+    ]
+)
+context.<span class="fn">abort_with_status</span>(rpc_status.<span class="fn">to_status</span>(status))</code></pre>
+
+    <h3>Standard Error Detail Types</h3>
+    <p>Google defines standard error detail types in <code>google.rpc.error_details</code>:</p>
+    <table class="comparison-table">
+      <tr><th>Type</th><th>Use Case</th></tr>
+      <tr><td><code>BadRequest</code></td><td>Field-level validation errors</td></tr>
+      <tr><td><code>RetryInfo</code></td><td>Tell the client when to retry</td></tr>
+      <tr><td><code>DebugInfo</code></td><td>Stack traces for debugging (dev only!)</td></tr>
+      <tr><td><code>QuotaFailure</code></td><td>Which quota was exceeded</td></tr>
+      <tr><td><code>PreconditionFailure</code></td><td>Which precondition failed</td></tr>
+      <tr><td><code>ResourceInfo</code></td><td>Details about the missing/conflicting resource</td></tr>
+    </table>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 19: ECOSYSTEM -->
+  <!-- ========================================= -->
+  <section class="section" id="grpc-ecosystem">
+    <h2><span class="section-num">19</span> gRPC Ecosystem &amp; Tools</h2>
+
+    <h3>Testing &amp; Debugging Tools</h3>
+    <table class="comparison-table">
+      <tr><th>Tool</th><th>What it does</th></tr>
+      <tr><td><code>grpcurl</code></td><td>Like <code>curl</code> for gRPC. CLI tool to call gRPC services from the terminal.</td></tr>
+      <tr><td><code>grpcui</code></td><td>Web-based UI for interacting with gRPC services (like Postman for gRPC).</td></tr>
+      <tr><td><code>Evans</code></td><td>Interactive gRPC client with REPL mode.</td></tr>
+      <tr><td><code>BloomRPC</code> / <code>Kreya</code></td><td>Desktop GUI clients for gRPC.</td></tr>
+      <tr><td><code>buf</code></td><td>Modern protobuf toolchain: linting, breaking change detection, code generation.</td></tr>
+    </table>
+
+    <h3>Server Reflection</h3>
+    <p>gRPC servers can expose a <strong>reflection service</strong> that lets tools discover available services, methods, and message types at runtime &mdash; without needing the <code>.proto</code> files:</p>
+    <pre><code><span class="cmt"># Enable reflection (Python)</span>
+<span class="kw">from</span> grpc_reflection.v1alpha <span class="kw">import</span> reflection
+reflection.<span class="fn">enable_server_reflection</span>(SERVICE_NAMES, server)
+
+<span class="cmt"># Now you can use grpcurl without .proto files:</span>
+<span class="cmt"># grpcurl -plaintext localhost:50051 list</span>
+<span class="cmt"># grpcurl -plaintext localhost:50051 describe user.UserService</span></code></pre>
+
+    <h3>gRPC Gateway</h3>
+    <p>Need to expose your gRPC service as a REST API too? <strong>gRPC Gateway</strong> generates a reverse proxy that translates REST (JSON/HTTP) to gRPC (protobuf/HTTP2):</p>
+    <pre><code><span class="cmt">// In your .proto file, add HTTP annotations:</span>
+<span class="kw">import</span> <span class="str">"google/api/annotations.proto"</span>;
+
+<span class="kw">service</span> <span class="type">UserService</span> {
+  <span class="kw">rpc</span> <span class="fn">GetUser</span>(<span class="type">GetUserRequest</span>) <span class="kw">returns</span> (<span class="type">GetUserResponse</span>) {
+    <span class="kw">option</span> (google.api.http) = {
+      get: <span class="str">"/v1/users/{id}"</span>
+    };
+  }
+}
+
+<span class="cmt">// Now: GET /v1/users/42 → translates to → gRPC GetUser(id=42)</span></code></pre>
+
+    <h3>Language Support</h3>
+    <p>gRPC has official support for: <strong>C++, Java, Python, Go, Ruby, C#, Node.js, Dart, Kotlin, Objective-C, PHP, Rust</strong> (via tonic). The <code>.proto</code> file is language-neutral &mdash; define once, generate for any language.</p>
+
+    <details>
+      <summary>Buf: The modern protobuf toolchain</summary>
+      <div class="details-body">
+        <p><strong>Buf</strong> replaces <code>protoc</code> with a better developer experience:</p>
+        <ul>
+          <li><strong>buf lint</strong>: Enforce proto style rules (field naming, package naming)</li>
+          <li><strong>buf breaking</strong>: Detect breaking changes before they ship</li>
+          <li><strong>buf generate</strong>: Code generation with a simple YAML config</li>
+          <li><strong>BSR (Buf Schema Registry)</strong>: Share proto files like npm packages</li>
+        </ul>
+        <pre><code><span class="cmt"># buf.yaml</span>
+version: v1
+lint:
+  use:
+    - DEFAULT
+breaking:
+  use:
+    - FILE
+
+<span class="cmt"># Check for breaking changes:</span>
+$ buf breaking --against '.git#branch=main'</code></pre>
+      </div>
+    </details>
+  </section>
+
+  <!-- ========================================= -->
+  <!-- SECTION 20: INTERVIEW SCRIPT -->
+  <!-- ========================================= -->
+  <section class="section" id="interview">
+    <h2><span class="section-num">20</span> "Explain gRPC in an Interview" Script</h2>
+
+    <p>Here is a polished paragraph you can memorize and deliver confidently:</p>
+
+    <div class="interview-box">
+      <p>"gRPC is an open-source RPC framework by Google that lets you call methods on a remote server as if they were local function calls. Both client and server share a <strong>.proto</strong> file that defines services and message types. From this file, the <strong>protoc</strong> compiler generates a <strong>client stub</strong> and a <strong>server base class</strong> in any supported language. The client calls stub methods; the stub serializes the request into <strong>Protocol Buffer binary format</strong>, wraps it in a <strong>5-byte gRPC frame</strong> (compression flag + message length), and sends it over <strong>HTTP/2</strong> with the RPC path in the <code>:path</code> header, like <code>/package.Service/Method</code>. The server routes by this path, deserializes the protobuf bytes into a request object, executes the handler, serializes the response, frames it, and sends it back. Protobuf is much more compact than JSON because it sends <strong>field numbers instead of field names</strong>, uses <strong>varints</strong> for integers, and has built-in backward compatibility &mdash; old clients simply skip unknown fields using wire type information. gRPC supports <strong>four streaming patterns</strong> (unary, server-streaming, client-streaming, bidirectional) all multiplexed over a single HTTP/2 connection. In production, you set <strong>deadlines</strong> to prevent cascading failures, use <strong>interceptors</strong> for cross-cutting concerns like auth and logging, and secure everything with <strong>TLS or mTLS</strong>. Compared to REST, gRPC offers stricter contracts, better performance, native streaming, and polyglot code generation &mdash; making it ideal for microservice communication."</p>
+    </div>
+
+    <div class="callout callout-success">
+      <div class="callout-title">Tips for delivering this</div>
+      <ul>
+        <li>Speak at a measured pace. Don't rush.</li>
+        <li>If asked a follow-up, you can deep-dive into any section: protobuf encoding, HTTP/2 multiplexing, framing, or streaming.</li>
+        <li>Mentioning the <code>.proto</code> → code generation → stub → serialize → frame → HTTP/2 flow shows deep understanding.</li>
+        <li>Bonus points: mention backward compatibility (skipping unknown fields) and why field numbers should never be reused.</li>
+      </ul>
+    </div>
+
+    <h3>Quick Cheat Sheet</h3>
+    <table class="comparison-table">
+      <tr><th>Concept</th><th>One-liner</th></tr>
+      <tr><td>gRPC</td><td>RPC framework: call remote methods like local functions</td></tr>
+      <tr><td>Proto file</td><td>Contract defining services, methods, and message types</td></tr>
+      <tr><td>Stub</td><td>Generated client proxy that hides all networking</td></tr>
+      <tr><td>Protobuf</td><td>Binary serialization using field numbers, not names</td></tr>
+      <tr><td>Framing</td><td>5-byte header (1 compress + 4 length) before each message</td></tr>
+      <tr><td>HTTP/2</td><td>Multiplexed binary protocol enabling streaming</td></tr>
+      <tr><td>Wire types</td><td>Tell decoder how to read/skip each field's value</td></tr>
+      <tr><td>Backward compat</td><td>Unknown fields are skipped using wire type rules</td></tr>
+      <tr><td>Deadline</td><td>Timeout that propagates across service calls</td></tr>
+      <tr><td>Interceptor</td><td>Middleware for gRPC (auth, logging, metrics)</td></tr>
+    </table>
+  </section>
+
+  <div style="text-align:center; padding: 40px 0 20px; color: var(--text-muted); font-size: 14px;">
+    <div class="gradient-bar"></div>
+    <p>Built for deep understanding. Teach what you learn.</p>
+  </div>
+
+</main>
+</div>
+
+<!-- BACK TO TOP -->
+<button class="back-to-top" id="backToTop" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Back to top">&#8593;</button>
+
+<script>
+// === Expand / Collapse All ===
+function expandAll() {
+  document.querySelectorAll('details').forEach(d => d.open = true);
+}
+function collapseAll() {
+  document.querySelectorAll('details').forEach(d => d.open = false);
+}
+
+// === Back to Top visibility ===
+const backBtn = document.getElementById('backToTop');
+window.addEventListener('scroll', function() {
+  if (window.scrollY > 400) {
+    backBtn.classList.add('visible');
+  } else {
+    backBtn.classList.remove('visible');
+  }
+});
+
+// === Active TOC tracking ===
+const tocLinks = document.querySelectorAll('.toc-list a');
+const sections = [];
+
+tocLinks.forEach(link => {
+  const id = link.getAttribute('href').substring(1);
+  const el = document.getElementById(id);
+  if (el) sections.push({ el, link });
+});
+
+function updateActiveToc() {
+  let current = null;
+  for (let i = sections.length - 1; i >= 0; i--) {
+    const rect = sections[i].el.getBoundingClientRect();
+    if (rect.top <= 80) {
+      current = sections[i];
+      break;
+    }
+  }
+  tocLinks.forEach(l => l.classList.remove('active'));
+  if (current) current.link.classList.add('active');
+}
+
+window.addEventListener('scroll', updateActiveToc);
+window.addEventListener('load', updateActiveToc);
+</script>
+</body>
+</html>
